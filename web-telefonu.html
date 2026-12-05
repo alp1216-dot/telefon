@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kişisel Web Telefonu & Numara Yöneticisi</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+    body {
+      margin: 0;
+      background: #0b1120;
+      color: #f1f5f9;
+      padding: 24px;
+    }
+    .kapsayici {
+      max-width: 920px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      gap: 18px;
+    }
+    @media (max-width: 760px) {
+      .kapsayici { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .ust-kimlik {
+      background: #0f172a;
+      border: 1px solid #2563eb;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .numara-buyuk {
+      font-size: 20px;
+      font-weight: 700;
+      color: #60a5fa;
+      margin: 6px 0;
+    }
+    .sekmeler {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 9px 13px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button.aktif { background: #059669; }
+    button.ikincil { background: #334155; }
+    button.ikincil:hover { background: #475569; }
+    button.tehlike { background: #dc2626; }
+    button.tehlike:hover { background: #b91c1c; }
+    input, textarea, select {
+      width: 100%;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+    .satir { display: flex; gap: 8px; align-items: center; }
+    .oge {
+      background: #1e293b;
+      border: 1px solid #2d3b52;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .mesaj-listesi {
+      max-height: 260px;
+      overflow-y: auto;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mesaj {
+      padding: 8px 12px;
+      border-radius: 10px;
+      max-width: 80%;
+      font-size: 13px;
+    }
+    .giden { background: #2563eb; align-self: flex-end; }
+    .gelen { background: #334155; align-self: flex-start; }
+    .durum-notu { font-size: 12px; color: #94a3b8; margin-top: 6px; }
+    .gizli { display: none; }
+  </style>
+</head>
+<body>
+  <div class="kapsayici">
+    <!-- SOL PANEL: KENDİ SANAL NUMARAN VE HIZLI KONTROL -->
+    <div class="panel">
+      <div class="ust-kimlik">
+        <div style="font-size:12px;color:#94a3b8;">KİŞİSEL SANAL NUMARAN</div>
+        <div class="numara-buyuk" id="benim-numaram">Yükleniyor...</div>
+        <div class="durum-notu" id="hat-durumu">Hat hazır</div>
+      </div>
+
+      <button class="ikincil" style="width:100%;margin-bottom:10px;" onclick="yeniNumaraOlustur()">
+        Yeni Numara Ata
+      </button>
+
+      <h4 style="margin:14px 0 8px;">Aktif Araçlar (Yüklü Modüller)</h4>
+      <div id="sol-modul-listesi"></div>
+    </div>
+
+    <!-- SAĞ PANEL: ARAMA, MESAJ, REHBER VE MODÜL YÖNETİMİ -->
+    <div class="panel">
+      <div class="sekmeler" id="sekme-cubugu"></div>
+      <div id="icerik-alani"></div>
+    </div>
+  </div>
+
+  <audio id="uzak-ses" autoplay></audio>
+
+  <script>
+    const varsayilanDurum = {
+      numara: "+90 532 " + Math.floor(100 + Math.random() * 900) + " " + Math.floor(10 + Math.random() * 90) + " " + Math.floor(10 + Math.random() * 90),
+      yukluModuller: ["arama", "mesaj", "rehber", "moduller"],
+      rehber: [
+        { ad: "Destek Hattı", numara: "+90 532 111 22 33" }
+      ],
+      mesajlar: [
+        { kimden: "+90 532 111 22 33", kime: "ben", icerik: "Sanal hattınız aktif edildi. Arama ve mesaj gönderebilirsiniz." }
+      ],
+      notlar: []
+    };
+
+    const tumModuller = [
+      { id: "arama", baslik: "Sesli Arama" },
+      { id: "mesaj", baslik: "Mesajlaşma" },
+      { id: "rehber", baslik: "Rehber" },
+      { id: "moduller", baslik: "Uygulama Yöneticisi" },
+      { id: "notlar", baslik: "Görüşme Notları" }
+    ];
+
+    let veri = JSON.parse(localStorage.getItem("kisiselWebTelefonuV1")) || varsayilanDurum;
+    let aktifSekme = veri.yukluModuller[0] || "arama";
+    let pc = null;
+    let yerelAkis = null;
+
+    function kaydet() {
+      localStorage.setItem("kisiselWebTelefonuV1", JSON.stringify(veri));
+      document.getElementById("benim-numaram").textContent = veri.numara;
+      solPaneliGuncelle();
+    }
+
+    function yeniNumaraOlustur() {
+      const a = Math.floor(100 + Math.random() * 900);
+      const b = Math.floor(10 + Math.random() * 90);
+      const c = Math.floor(10 + Math.random() * 90);
+      veri.numara = `+90 532 ${a} ${b} ${c}`;
+      kaydet();
+      sekmeAc(aktifSekme);
+    }
+
+    function solPaneliGuncelle() {
+      const solListe = document.getElementById("sol-modul-listesi");
+      const aktifler = tumModuller.filter((m) => veri.yukluModuller.includes(m.id));
+      solListe.innerHTML = aktifler.length
+        ? aktifler.map((m) => `<div class="oge"><span>${m.baslik}</span><button class="ikincil" onclick="sekmeAc('${m.id}')">Aç</button></div>`).join("")
+        : `<div class="durum-notu">Yüklü modül yok. Uygulama Yöneticisi'nden ekleyebilirsin.</div>`;
+
+      const sekmeCubugu = document.getElementById("sekme-cubugu");
+      sekmeCubugu.innerHTML = aktifler
+        .map((m) => `<button class="${aktifSekme === m.id ? "aktif" : "ikincil"}" onclick="sekmeAc('${m.id}')">${m.baslik}</button>`)
+        .join("");
+    }
+
+    function sekmeAc(id) {
+      if (!veri.yukluModuller.includes(id)) {
+        id = veri.yukluModuller[0] || "moduller";
+      }
+      aktifSekme = id;
+      solPaneliGuncelle();
+      const alan = document.getElementById("icerik-alani");
+
+      if (id === "arama") {
+        const secenekler = veri.rehber
+          .map((k) => `<option value="${k.numara}">${k.ad} — ${k.numara}</option>`)
+          .join("");
+
+        alan.innerHTML = `
+          <h3>Sesli Çağrı (WebRTC + Sinyal Kodu)</h3>
+          <p class="durum-notu">Karşı tarafa numaranı veya sinyal kodunu ileterek doğrudan tarayıcı üzerinden sesli görüşme başlatabilirsin.</p>
+          <select onchange="document.getElementById('hedef-numara').value = this.value">
+            <option value="">Rehberden numara seç...</option>
+            ${secenekler}
+          </select>
+          <input id="hedef-numara" type="text" placeholder="Aranacak numara (ör: +90 532 ...)" />
+          <div class="satir" style="margin-bottom:12px;">
+            <button onclick="cagriBaslat()">Çağrı Başlat (Mikrofon)</button>
+            <button class="tehlike" onclick="cagriBitir()">Çağrıyı Kapat</button>
+          </div>
+          <label class="durum-notu">Sinyal Teklifi / Yanıtı (SDP JSON):</label>
+          <textarea id="sinyal-alani" rows="4" placeholder="Çağrı başlatıldığında teklif burada oluşur; karşı tarafın yanıtını buraya yapıştırıp Bağlan diyebilirsin."></textarea>
+          <div class="satir">
+            <button class="ikincil" onclick="yanitOlustur()">Gelen Teklife Yanıt Üret</button>
+            <button onclick="yanitiBagla()">Yanıtı Bağla</button>
+          </div>
+          <div class="durum-notu" id="cagri-log"></div>
+        `;
+      }
+
+      if (id === "mesaj") {
+        const secenekler = veri.rehber
+          .map((k) => `<option value="${k.numara}">${k.ad} (${k.numara})</option>`)
+          .join("");
+
+        const mesajHtml = veri.mesajlar
+          .map(
+            (m) => `
+            <div class="mesaj ${m.kime === "ben" ? "gelen" : "giden"}">
+              <div style="font-size:11px;opacity:0.85;margin-bottom:3px;">
+                ${m.kime === "ben" ? m.kimden : "Ben (" + veri.numara + ") → " + m.kime}
+              </div>
+              <div>${m.icerik}</div>
+            </div>`
+          )
+          .join("");
+
+        alan.innerHTML = `
+          <h3>Mesaj Kutusu</h3>
+          <select onchange="document.getElementById('mesaj-alici').value = this.value">
+            <option value="">Rehberden kişi seç...</option>
+            ${secenekler}
+          </select>
+          <input id="mesaj-alici" type="text" placeholder="Alıcı numarası (+90 5xx ...)" />
+          <div class="mesaj-listesi">${mesajHtml || "<div class='durum-notu'>Henüz mesaj yok.</div>"}</div>
+          <textarea id="mesaj-govde" rows="2" placeholder="Mesaj metnini yazın..."></textarea>
+          <button onclick="mesajGonder()">Mesaj Gönder</button>
+        `;
+      }
+
+      if (id === "rehber") {
+        const rehberHtml = veri.rehber
+          .map(
+            (k, idx) => `
+            <div class="oge">
+              <div><strong>${k.ad}</strong><br/><span class="durum-notu">${k.numara}</span></div>
+              <div class="satir">
+                <button onclick="rehberdenAra('${k.numara}')">Ara</button>
+                <button class="tehlike" onclick="kisiSil(${idx})">Sil</button>
+              </div>
+            </div>`
+          )
+          .join("");
+
+        alan.innerHTML = `
+          <h3>Kişi Rehberi</h3>
+          <input id="yeni-ad" type="text" placeholder="Ad Soyad" />
+          <input id="yeni-no" type="text" placeholder="Telefon Numarası (+90 5xx ...)" />
+          <button style="margin-bottom:14px;" onclick="kisiEkle()">Kişi Kaydet</button>
+          <div>${rehberHtml || "<div class='durum-notu'>Rehber boş.</div>"}</div>
+        `;
+      }
+
+      if (id === "moduller") {
+        const listeHtml = tumModuller
+          .map((m) => {
+            const yuklu = veri.yukluModuller.includes(m.id);
+            return `
+              <div class="oge">
+                <div><strong>${m.baslik}</strong><br/><span class="durum-notu">${yuklu ? "Cihazda yüklü" : "Yüklü değil"}</span></div>
+                ${
+                  yuklu
+                    ? `<button class="tehlike" onclick="modulKaldir('${m.id}')">Kaldır</button>`
+                    : `<button onclick="modulYukle('${m.id}')">Yükle</button>`
+                }
+              </div>`;
+          })
+          .join("");
+
+        alan.innerHTML = `
+          <h3>Uygulama Yöneticisi</h3>
+          <p class="durum-notu">Telefonuna yeni araç modülleri yükleyebilir veya kullanmadıklarını kaldırabilirsin.</p>
+          ${listeHtml}
+        `;
+      }
+
+      if (id === "notlar") {
+        const notHtml = veri.notlar
+          .map(
+            (n, i) => `
+            <div class="oge">
+              <span>${n}</span>
+              <button class="tehlike" onclick="notSil(${i})">Sil</button>
+            </div>`
+          )
+          .join("");
+
+        alan.innerHTML = `
+          <h3>Görüşme ve Hat Notları</h3>
+          <input id="not-giris" type="text" placeholder="Not ekle..." />
+          <button style="margin-bottom:12px;" onclick="notEkle()">Kaydet</button>
+          <div>${notHtml || "<div class='durum-notu'>Kayıtlı not yok.</div>"}</div>
+        `;
+      }
+    }
+
+    async function baglantiHazirla() {
+      pc = new RTCPeerConnection();
+      pc.ontrack = (event) => {
+        document.getElementById("uzak-ses").srcObject = event.streams[0];
+        document.getElementById("hat-durumu").textContent = "Sesli görüşme bağlı";
+      };
+      yerelAkis = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      yerelAkis.getTracks().forEach((track) => pc.addTrack(track, yerelAkis));
+    }
+
+    async function cagriBaslat() {
+      const hedef = document.getElementById("hedef-numara").value.trim();
+      if (!hedef) {
+        document.getElementById("cagri-log").textContent = "Lütfen aranacak bir numara girin.";
+        return;
+      }
+      try {
+        await baglantiHazirla();
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await new Promise((r) => setTimeout(r, 400));
+        document.getElementById("sinyal-alani").value = JSON.stringify({
+          arayanNumara: veri.numara,
+          arananNumara: hedef,
+          sdp: pc.localDescription
+        });
+        document.getElementById("hat-durumu").textContent = `${hedef} aranıyor...`;
+        document.getElementById("cagri-log").textContent = "Sinyal teklifi üretildi. Karşı tarafa kopyalayın.";
+      } catch (err) {
+        document.getElementById("cagri-log").textContent = "Mikrofon izni veya bağlantı hatası: " + err.message;
+      }
+    }
+
+    async function yanitOlustur() {
+      try {
+        const ham = JSON.parse(document.getElementById("sinyal-alani").value);
+        await baglantiHazirla();
+        await pc.setRemoteDescription(new RTCSessionDescription(ham.sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await new Promise((r) => setTimeout(r, 400));
+        document.getElementById("sinyal-alani").value = JSON.stringify({
+          yanitlayanNumara: veri.numara,
+          sdp: pc.localDescription
+        });
+        document.getElementById("cagri-log").textContent = "Yanıt üretildi. Arayan kişiye geri gönderin.";
+      } catch (err) {
+        document.getElementById("cagri-log").textContent = "Geçerli bir sinyal teklifi yapıştırın.";
+      }
+    }
+
+    async function yanitiBagla() {
+      try {
+        const ham = JSON.parse(document.getElementById("sinyal-alani").value);
+        await pc.setRemoteDescription(new RTCSessionDescription(ham.sdp));
+        document.getElementById("cagri-log").textContent = "Bağlantı tamamlandı.";
+      } catch (err) {
+        document.getElementById("cagri-log").textContent = "Yanıt bağlanamadı: " + err.message;
+      }
+    }
+
+    function cagriBitir() {
+      if (yerelAkis) {
+        yerelAkis.getTracks().forEach((t) => t.stop());
+        yerelAkis = null;
+      }
+      if (pc) {
+        pc.close();
+        pc = null;
+      }
+      document.getElementById("hat-durumu").textContent = "Hat hazır";
+      const log = document.getElementById("cagri-log");
+      if (log) log.textContent = "Çağrı sonlandırıldı.";
+    }
+
+    function rehberdenAra(numara) {
+      sekmeAc("arama");
+      document.getElementById("hedef-numara").value = numara;
+    }
+
+    function mesajGonder() {
+      const alici = document.getElementById("mesaj-alici").value.trim();
+      const icerik = document.getElementById("mesaj-govde").value.trim();
+      if (!alici || !icerik) return;
+      veri.mesajlar.push({ kimden: veri.numara, kime: alici, icerik });
+      kaydet();
+      sekmeAc("mesaj");
+    }
+
+    function kisiEkle() {
+      const ad = document.getElementById("yeni-ad").value.trim();
+      const numara = document.getElementById("yeni-no").value.trim();
+      if (!ad || !numara) return;
+      veri.rehber.push({ ad, numara });
+      kaydet();
+      sekmeAc("rehber");
+    }
+
+    function kisiSil(idx) {
+      veri.rehber.splice(idx, 1);
+      kaydet();
+      sekmeAc("rehber");
+    }
+
+    function modulYukle(id) {
+      if (!veri.yukluModuller.includes(id)) {
+        veri.yukluModuller.push(id);
+        kaydet();
+        sekmeAc("moduller");
+      }
+    }
+
+    function modulKaldir(id) {
+      veri.yukluModuller = veri.yukluModuller.filter((m) => m !== id);
+      kaydet();
+      sekmeAc("moduller");
+    }
+
+    function notEkle() {
+      const val = document.getElementById("not-giris").value.trim();
+      if (!val) return;
+      veri.notlar.push(val);
+      kaydet();
+      sekmeAc("notlar");
+    }
+
+    function notSil(i) {
+      veri.notlar.splice(i, 1);
+      kaydet();
+      sekmeAc("notlar");
+    }
+
+    kaydet();
+    sekmeAc(aktifSekme);
+  </script>
+</body>
+</html>
